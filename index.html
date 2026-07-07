@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OCR图片识别</title>
+  <link rel="stylesheet" href="style.css">
+  <!--
+    PaddleOCR.js 依赖映射
+    PP-OCRv5 模型从 HuggingFace CDN 自动加载，浏览器 Cache API 缓存
+  -->
+  <!-- opencv.js & clipper.js 是 AMD/CommonJS 模块，需在主模块前同步加载 -->
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js">
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js">
+  <script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "@paddleocr/paddleocr-js": "https://cdn.jsdelivr.net/npm/@paddleocr/paddleocr-js@0.4.2/dist/index.mjs",
+      "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.min.mjs",
+      "js-yaml": "https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.mjs",
+      "@techstark/opencv-js": "./opencv-entry.js",
+      "clipper-lib": "./clipper-entry.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <h1 class="title">OCR图片识别</h1>
+      <p class="subtitle">上传图片，提取文字</p>
+      <p class="subtitle" style="font-size:0.78rem;color:var(--color-success)">
+        Powered by PaddleOCR &middot; PP-OCRv6 &middot; </br>所有处理均在本地，图片不上传服务器
+      </p>
+      <p id="lib-status" class="lib-status"></p>
+    </header>
+
+    <hr class="divider">
+
+    <!-- Upload Area -->
+    <!-- 忆痕发布页 www.937788.xyz -->
+    <section class="upload-section">
+      <div id="drop-zone" class="drop-zone">
+        <div class="drop-zone-content">
+          <svg class="upload-icon" viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <p class="drop-text">拖拽图片到此处，或 <span class="browse-link">点击选择文件</span></p>
+          <p class="drop-hint">支持JPG/PNG/WebP/BMP/TIFF等常见图片格式</p>
+        </div>
+        <input type="file" id="file-input" class="file-input-hidden" accept="image/*">
+      </div>
+    </section>
+
+    <!-- Preview Area (hidden initially) -->
+    <section id="preview-section" class="preview-section hidden">
+      <hr class="divider">
+      <div class="preview-wrapper">
+        <img id="preview-image" class="preview-image" alt="Preview">
+        <button id="clear-btn" class="btn-clear" type="button">清除 / Clear</button>
+      </div>
+    </section>
+
+    <!-- Progress Area (hidden initially) -->
+    <section id="progress-section" class="progress-section hidden">
+      <hr class="divider">
+      <div class="progress-info">
+        <span id="status-text" class="status-text">准备中... / Preparing...</span>
+        <span id="status-percent" class="status-percent"></span>
+      </div>
+      <div class="progress-bar-track">
+        <div id="progress-bar" class="progress-bar-fill progress-bar-indeterminate"></div>
+      </div>
+      <p id="cache-hint" class="cache-hint hidden">模型已缓存至本地，下次使用无需重新下载</p>
+    </section>
+
+    <!-- Result Area (hidden initially) -->
+    <section id="result-section" class="result-section hidden">
+      <hr class="divider">
+      <div class="result-header">
+        <h2 class="result-title">识别结果 / Result</h2>
+        <div class="result-actions">
+          <button id="copy-btn" class="btn-action" type="button">复制 / Copy</button>
+          <button id="download-btn" class="btn-action" type="button">下载 / Download</button>
+        </div>
+      </div>
+      <div id="result-text" class="result-text"></div>
+      <p id="copy-feedback" class="copy-feedback hidden">已复制到剪贴板 / Copied to clipboard</p>
+    </section>
+
+    <!-- Error Area (hidden initially) -->
+    <section id="error-section" class="error-section hidden">
+      <hr class="divider">
+      <div class="error-box">
+        <p class="error-title">识别失败 / Recognition Failed</p>
+        <p id="error-message" class="error-message"></p>
+        <button id="retry-btn" class="btn-retry" type="button">重试 / Retry</button>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="beian-bar">
+        <div class="beian-pc">
+          <span class="beian-disclaimer">本站内容仅供学习和交流，非商业用途</span>
+          <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" class="beian-icp">浙ICP备2025187466号</a>
+          <a href="https://www.beian.gov.cn/portal/registerSystemInfo?recordcode=33030402001483" target="_blank" rel="noopener noreferrer" class="beian-gongan">
+            <img src="https://www.937788.xyz/gonganbeian.png" alt="公安备案" onerror="this.style.display='none'">
+            浙公网安备33030402001483号
+          </a>
+        </div>
+        <div class="beian-mobile">
+          <span class="beian-disclaimer">本站内容仅供学习和交流，非商业用途</span>
+          <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" class="beian-icp">浙ICP备2025187466号</a>
+          <a href="https://www.beian.gov.cn/portal/registerSystemInfo?recordcode=33030402001483" target="_blank" rel="noopener noreferrer" class="beian-gongan">
+            <img src="https://www.937788.xyz/gonganbeian.png" alt="公安备案" onerror="this.style.display='none'">
+            浙公网安备33030402001483号
+          </a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
